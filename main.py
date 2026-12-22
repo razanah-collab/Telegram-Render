@@ -13,93 +13,264 @@ HTML_PAGE = """
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>بوت خدمة العملاء</title>
+  <title>بوت خدمة العملاء - Telegram Webhook</title>
   <style>
     :root {
-      --bg: #f6f2eb;
-      --card: #ffffff;
-      --accent: #6b4423;
-      --accent-soft: #efe6d8;
-      --text: #231f20;
-      --muted: #6c655f;
-      --border: #e3d9c8;
+      --bg: #f4f1ea;
+      --surface: #ffffff;
+      --ink: #1e1b18;
+      --muted: #686058;
+      --accent: #5c3d24;
+      --accent-2: #8a5a32;
+      --border: #d8ccb8;
+      --bot-bubble: #f2ece2;
+      --user-bubble: #5c3d24;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
       background: var(--bg);
-      color: var(--text);
+      color: var(--ink);
       min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
     }
-    .card {
-      width: 100%;
-      max-width: 560px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 28px;
-      box-shadow: 0 12px 30px rgba(35, 31, 32, 0.06);
+    .page-info {
+      max-width: 640px;
+      padding: 48px 36px;
     }
-    .badge {
+    .tag {
       display: inline-block;
-      background: var(--accent-soft);
+      background: #e9dfd0;
       color: var(--accent);
-      font-weight: 600;
-      font-size: 13px;
+      border: 1px solid var(--border);
       padding: 6px 12px;
       border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
       margin-bottom: 14px;
     }
     h1 {
-      margin: 0 0 8px;
-      font-size: 24px;
+      margin: 0 0 10px;
+      font-size: 30px;
       color: var(--accent);
     }
-    p {
-      margin: 0 0 18px;
+    .page-info p {
+      margin: 0 0 16px;
       color: var(--muted);
       line-height: 1.7;
+      font-size: 15px;
     }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
+    .status-box {
+      display: inline-flex;
+      align-items: center;
       gap: 8px;
-      margin-bottom: 18px;
-    }
-    .chip {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 7px 14px;
-      font-size: 14px;
-    }
-    .status {
-      font-size: 13px;
-      color: #1f6f43;
-      background: #eaf7ef;
-      border: 1px solid #bfe6cf;
+      background: #edf7f1;
+      color: #1b6b3e;
+      border: 1px solid #bfe4ce;
       padding: 10px 14px;
       border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* نافذة البوت المثبتة على اليمين */
+    .chat-widget {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 380px;
+      max-width: calc(100vw - 32px);
+      height: 540px;
+      max-height: calc(100vh - 48px);
+      background: var(--surface);
+      border: 2px solid var(--accent);
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(30, 27, 24, 0.22);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 1000;
+    }
+    .chat-header {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255,255,255,0.18);
+    }
+    .chat-title {
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .chat-sub {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+    .chat-body {
+      flex: 1;
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #fcfaf7;
+    }
+    .msg {
+      max-width: 84%;
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      white-space: pre-line;
+      border: 1px solid transparent;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--bot-bubble);
+      color: var(--ink);
+      border-color: var(--border);
+      border-bottom-right-radius: 4px;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--user-bubble);
+      color: #fff;
+      border-bottom-left-radius: 4px;
+    }
+    .quick-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .quick-btn {
+      background: #f5efe6;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .quick-btn:hover {
+      background: #e9dfd0;
+    }
+    .chat-footer {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .chat-footer input {
+      flex: 1;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .chat-footer input:focus {
+      border-color: var(--accent);
+    }
+    .chat-footer button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 0 16px;
+      font-weight: 700;
+      cursor: pointer;
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="badge">Telegram Webhook Active</div>
+  <section class="page-info">
+    <div class="tag">Assignment 13 • Telegram Webhook</div>
     <h1>مساعد خدمة العملاء</h1>
-    <p>واجهة ويب تعريفية متصلة بالبوت على تليجرام لاستقبال رسائل الـ Webhook والرد التلقائي.</p>
-    <div class="chips">
-      <span class="chip">/start</span>
-      <span class="chip">حالة الطلب</span>
-      <span class="chip">الشكاوى</span>
-      <span class="chip">ساعات العمل</span>
+    <p>واجهة ويب مرتبطة بخدمة الـ Webhook على Render، مع نافذة محادثة مثبتة على اليمين لاختبار الردود الفورية.</p>
+    <div class="status-box">● الخدمة فعالة على المسار /webhook</div>
+  </section>
+
+  <aside class="chat-widget" aria-label="نافذة البوت">
+    <div class="chat-header">
+      <div>
+        <div class="chat-title">بوت خدمة العملاء</div>
+        <div class="chat-sub">@renderhelp9482bot</div>
+      </div>
+      <span class="chat-sub">متصل</span>
     </div>
-    <div class="status">الحالة: يعمل عبر Render على المسار <code>/webhook</code></div>
-  </div>
+
+    <div id="chatBody" class="chat-body"></div>
+
+    <div class="quick-bar">
+      <button type="button" class="quick-btn" data-q="/start">/start</button>
+      <button type="button" class="quick-btn" data-q="حالة الطلب">حالة الطلب</button>
+      <button type="button" class="quick-btn" data-q="الشكاوى">الشكاوى</button>
+      <button type="button" class="quick-btn" data-q="ساعات العمل">ساعات العمل</button>
+    </div>
+
+    <form id="chatForm" class="chat-footer">
+      <input id="msgInput" type="text" placeholder="اكتب رسالتك هنا..." autocomplete="off" />
+      <button type="submit">إرسال</button>
+    </form>
+  </aside>
+
+  <script>
+    const chatBody = document.getElementById("chatBody");
+    const chatForm = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const chatId = 999001;
+
+    function appendMsg(text, sender) {
+      const div = document.createElement("div");
+      div.className = `msg ${sender}`;
+      div.textContent = text;
+      chatBody.appendChild(div);
+      chatBody.scrollTop = chatBody.scrollHeight;
+    }
+
+    async function sendMessage(text) {
+      const clean = (text || "").trim();
+      if (!clean) return;
+      appendMsg(clean, "user");
+
+      try {
+        const res = await fetch("/webhook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: { chat: { id: chatId }, text: clean }
+          })
+        });
+        const data = await res.json();
+        appendMsg(data.reply || "تم الاستلام.", "bot");
+      } catch (e) {
+        appendMsg("تعذر الاتصال بالخادم.", "bot");
+      }
+    }
+
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = msgInput.value;
+      msgInput.value = "";
+      sendMessage(text);
+    });
+
+    document.querySelectorAll(".quick-btn").forEach((btn) => {
+      btn.addEventListener("click", () => sendMessage(btn.dataset.q));
+    });
+
+    appendMsg(
+      "أهلاً بك في خدمة العملاء! كيف يمكنني مساعدتك؟\\n• حالة الطلب\\n• الشكاوى\\n• ساعات العمل",
+      "bot"
+    );
+  </script>
 </body>
 </html>
 """
@@ -132,7 +303,7 @@ def respond(text: str) -> str:
 
 
 def send_telegram_reply(chat_id, text: str):
-    if not TOKEN or not chat_id:
+    if not TOKEN or not chat_id or chat_id == 999001:
         return
     requests.post(
         f"{TELEGRAM_API}/sendMessage",
@@ -142,7 +313,7 @@ def send_telegram_reply(chat_id, text: str):
 
 
 @app.get("/")
-def health():
+def home():
     return render_template_string(HTML_PAGE), 200
 
 
@@ -150,7 +321,7 @@ def health():
 def webhook():
     update = request.get_json(silent=True) or {}
     chat_id, text = extract_message(update)
+    reply = respond(text) if chat_id else ""
     if chat_id:
-        reply = respond(text)
         send_telegram_reply(chat_id, reply)
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "reply": reply})
