@@ -1,55 +1,49 @@
 import os
-from fastapi import FastAPI, Request
 import requests
+from flask import Flask, request, jsonify
 
-app = FastAPI()
+app = Flask(__name__)
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
+TOKEN = os.environ.get("TOKEN", "")
+TELEGRAM_API = f"https://api.telegram.org/bot{TOKEN}"
+
+
+def extract_message(update: dict):
+    message = update.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    text = message.get("text") or ""
+    return chat_id, text
 
 
 def respond(text: str) -> str:
-    t = (text or "").strip().lower()
-    if not t or t in {"/start", "start", "hi", "hello", "مرحبا", "اهلا", "أهلا"}:
-        return (
-            "أهلاً بك في خدمة العملاء! كيف يمكنني مساعدتك؟\n"
-            "• حالة الطلب\n"
-            "• الشكاوى\n"
-            "• ساعات العمل"
-        )
-    if any(k in t for k in ["طلب", "حالة", "شحن", "توصيل", "order", "status", "track"]):
-        return "لمعرفة حالة طلبك، أرسل رقم الطلب وسنتحقق منه فوراً."
-    if any(k in t for k in ["شكوى", "مشكلة", "اعتراض", "complaint", "issue"]):
-        return "نعتذر عن أي إزعاج. اكتب تفاصيل شكواك ورقم التواصل وسيقوم فريق الدعم بمتابعتها."
-    if any(k in t for k in ["ساعات", "دوام", "مواعيد", "hours", "open", "time"]):
-        return "ساعات العمل: من السبت إلى الخميس، من 9:00 صباحاً حتى 9:00 مساءً."
-    return "تم استلام رسالتك. يمكنك السؤال عن: حالة الطلب، الشكاوى، أو ساعات العمل."
+    msg = text.strip().lower()
+    if not msg:
+        return "أهلاً! أرسل رسالة نصية وسأرد عليك."
+    if any(w in msg for w in ["hi", "hello", "hey", "مرحبا", "اهلا", "أهلا"]):
+        return "أهلاً بك! كيف يمكنني مساعدتك؟"
+    return f"وصلت رسالتك: {text}"
 
 
-def send_message(chat_id: int, text: str) -> None:
-    if not BOT_TOKEN:
+def send_telegram_reply(chat_id, text: str):
+    if not TOKEN or not chat_id:
         return
     requests.post(
         f"{TELEGRAM_API}/sendMessage",
         json={"chat_id": chat_id, "text": text},
-        timeout=10,
+        timeout=15,
     )
 
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "Telegram-Render"}
+    return "Bot is running", 200
 
 
 @app.post("/webhook")
-async def telegram_webhook(request: Request):
-    update = await request.json()
-    message = update.get("message") or update.get("edited_message")
-    if not message:
-        return {"ok": True}
-
-    chat_id = message["chat"]["id"]
-    text = message.get("text", "")
+def webhook():
+    update = request.get_json(silent=True) or {}
+    chat_id, text = extract_message(update)
     reply = respond(text)
-    send_message(chat_id, reply)
-    return {"ok": True}
+    send_telegram_reply(chat_id, reply)
+    return jsonify({"ok": True})
