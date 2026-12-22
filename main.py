@@ -8,11 +8,12 @@ app = Flask(__name__)
 TOKEN = (os.environ.get("TOKEN") or os.environ.get("BOT_TOKEN") or "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{TOKEN}"
 
-# ذاكرة بسيطة حسب chat_id لتتبع من ينتظر إدخال رقم الطلب
 PENDING_ORDER = {}
-
-# غيّري اسم الملف حسب اللوجو اللي بترفعيه (مثلاً /static/logo.png أو /static/logo.svg)
-LOGO_URL = "/static/logo.png"
+ORDERS_DB = {
+    "1001": "تمر سكري فاخر 2 كغ - قيد التجهيز",
+    "1002": "تمر مجدول فاخر 3 كغ - تم الشحن، ويصل خلال يومين",
+    "1003": "عجوة المدينة 1 كغ - تم التسليم",
+}
 
 HTML_PAGE = """
 <!doctype html>
@@ -20,267 +21,316 @@ HTML_PAGE = """
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>بوت خدمة العملاء</title>
+  <title>تمور القصيم</title>
   <style>
     :root {
-      --bg: #f4f1ea;
-      --surface: #ffffff;
-      --ink: #1e1b18;
-      --accent: #5c3d24;
-      --accent-2: #8a5a32;
-      --border: #d8ccb8;
-      --bot-bubble: #f2ece2;
-      --user-bubble: #5c3d24;
+      --bg: #f6efe2;
+      --card: #fffdf8;
+      --brown: #5e4326;
+      --olive: #4c6438;
+      --gold: #c49a45;
+      --text: #2c241b;
+      --muted: #6f6253;
+      --border: #dfd1b8;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: "Segoe UI", Tahoma, Arial, sans-serif;
       background: var(--bg);
-      color: var(--ink);
+      color: var(--text);
       min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 36px 20px 90px;
     }
-    .chat-widget {
+    .hero {
+      width: 100%;
+      max-width: 720px;
+      text-align: center;
+      margin-right: 120px;
+    }
+    .logo-ring {
+      width: 190px;
+      height: 190px;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      border: 3px solid var(--gold);
+      background: var(--card);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 26px rgba(94, 67, 38, 0.12);
+      overflow: hidden;
+    }
+    .logo-ring img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 38px;
+      color: var(--brown);
+      font-weight: 800;
+    }
+    .tagline {
+      margin: 0 0 16px;
+      color: var(--olive);
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .desc {
+      margin: 0 auto 28px;
+      max-width: 560px;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.8;
+    }
+    .dates-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(110px, 1fr));
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .date-pill {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 8px;
+      font-weight: 700;
+      color: var(--brown);
+      font-size: 14px;
+    }
+
+    /* نافذة الشات على اليمين */
+    .chat-box {
       position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 390px;
+      right: 22px;
+      bottom: 22px;
+      width: 340px;
+      height: 490px;
       max-width: calc(100vw - 32px);
-      height: 560px;
-      max-height: calc(100vh - 48px);
-      background: var(--surface);
-      border: 2px solid var(--accent);
-      border-radius: 18px;
-      box-shadow: 0 18px 42px rgba(30, 27, 24, 0.22);
+      max-height: calc(100vh - 40px);
+      background: #fff;
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 16px 36px rgba(44, 36, 27, 0.22);
       display: flex;
       flex-direction: column;
       overflow: hidden;
       z-index: 1000;
     }
-    .chat-header {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    .chat-head {
+      background: var(--brown);
       color: #fff;
-      padding: 12px 14px;
+      padding: 11px 14px;
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 10px;
-    }
-    .brand {
-      display: flex;
       align-items: center;
-      gap: 10px;
     }
-    .brand img {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      object-fit: cover;
-      background: #fff;
-      padding: 2px;
+    .chat-head strong { font-size: 14px; display: block; }
+    .chat-head span { font-size: 11px; opacity: 0.9; }
+    .close-btn {
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
     }
-    .chat-title { font-weight: 700; font-size: 15px; line-height: 1.2; }
-    .chat-sub { font-size: 11px; opacity: 0.92; }
-    .chat-body {
+    .chat-msgs {
       flex: 1;
-      padding: 14px;
+      padding: 12px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      background: #fcfaf7;
+      gap: 8px;
+      background: #faf7f2;
     }
-    .msg {
+    .bubble {
       max-width: 84%;
-      padding: 10px 12px;
-      border-radius: 14px;
-      font-size: 13.5px;
-      line-height: 1.55;
+      padding: 8px 11px;
+      border-radius: 11px;
+      font-size: 13px;
+      line-height: 1.5;
       white-space: pre-line;
-      border: 1px solid transparent;
     }
-    .msg.bot {
+    .bubble.bot {
       align-self: flex-start;
-      background: var(--bot-bubble);
-      color: var(--ink);
-      border-color: var(--border);
-      border-bottom-right-radius: 4px;
-    }
-    .msg.user {
-      align-self: flex-end;
-      background: var(--user-bubble);
-      color: #fff;
-      border-bottom-left-radius: 4px;
-    }
-    .quick-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding: 8px 12px;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-    }
-    .quick-btn {
-      background: #f5efe6;
-      color: var(--accent);
+      background: #fff;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 5px 10px;
-      font-size: 12px;
-      cursor: pointer;
+      color: var(--text);
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: #d89b3c;
+      color: #fff;
       font-weight: 600;
     }
-    .chat-footer {
+    .quick-chips {
       display: flex;
-      gap: 8px;
-      padding: 10px 12px;
-      background: var(--surface);
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 7px 10px;
+      background: #fff;
       border-top: 1px solid var(--border);
     }
-    .chat-footer input {
+    .chip {
+      border: 1px solid var(--border);
+      background: #f8f3e8;
+      color: var(--brown);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .chat-form {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      background: #fff;
+      border-top: 1px solid var(--border);
+    }
+    .chat-form input {
       flex: 1;
-      border: 1.5px solid var(--border);
-      border-radius: 12px;
-      padding: 9px 12px;
-      font-size: 13.5px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
       outline: none;
     }
-    .chat-footer button {
-      background: var(--accent);
+    .chat-form button {
+      background: var(--brown);
       color: #fff;
       border: none;
-      border-radius: 12px;
-      padding: 0 16px;
+      border-radius: 8px;
+      padding: 0 12px;
       font-weight: 700;
       cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      .hero { margin-right: 0; }
     }
   </style>
 </head>
 <body>
-  <aside class="chat-widget" aria-label="نافذة البوت">
-    <div class="chat-header">
-      <div class="brand">
-        <img src="{{ logo_url }}" alt="Logo" onerror="this.style.display='none'" />
-        <div>
-          <div class="chat-title">بوت خدمة العملاء</div>
-          <div class="chat-sub">@renderhelp9482bot</div>
-        </div>
+  <main class="hero">
+    <div class="logo-ring">
+      <img src="/static/logo.png" alt="شعار تمور القصيم" onerror="this.style.display='none'" />
+    </div>
+    <h1>تمور القصيم</h1>
+    <p class="tagline">من النخلة إلى مائدتك... بطعم الأصالة</p>
+    <p class="desc">
+      التمر رفيق موائدنا منذ القدم، وزاد الصائم عند فطوره، وهدية الكرم في المجالس.
+      نختار لكم أجود الأنواع من مزارع موثوقة ونحفظها بعناية لتصلكم طازجة.
+    </p>
+    <div class="dates-row">
+      <div class="date-pill">عجوة</div>
+      <div class="date-pill">مجدول</div>
+      <div class="date-pill">برحي</div>
+      <div class="date-pill">زهدي</div>
+    </div>
+  </main>
+
+  <aside id="chatBox" class="chat-box">
+    <div class="chat-head">
+      <div>
+        <strong>مساعد تمور القصيم</strong>
+        <span>نرد عليك فوراً</span>
       </div>
-      <span class="chat-sub">متصل</span>
+      <button type="button" class="close-btn" onclick="document.getElementById('chatBox').style.display='none'">×</button>
     </div>
-
-    <div id="chatBody" class="chat-body"></div>
-
-    <div class="quick-bar">
-      <button type="button" class="quick-btn" data-q="/start">/start</button>
-      <button type="button" class="quick-btn" data-q="حالة الطلب">حالة الطلب</button>
-      <button type="button" class="quick-btn" data-q="الشكاوى">الشكاوى</button>
-      <button type="button" class="quick-btn" data-q="ساعات العمل">ساعات العمل</button>
+    <div id="chatMsgs" class="chat-msgs"></div>
+    <div class="quick-chips">
+      <button type="button" class="chip" data-q="حالة الطلب">حالة الطلب</button>
+      <button type="button" class="chip" data-q="شكوى">شكوى</button>
+      <button type="button" class="chip" data-q="ساعات العمل">ساعات العمل</button>
     </div>
-
-    <form id="chatForm" class="chat-footer">
-      <input id="msgInput" type="text" placeholder="اكتب رسالتك هنا..." autocomplete="off" />
+    <form id="chatForm" class="chat-form">
+      <input id="chatInput" type="text" placeholder="اكتب رسالتك..." autocomplete="off" />
       <button type="submit">إرسال</button>
     </form>
   </aside>
 
   <script>
-    const chatBody = document.getElementById("chatBody");
-    const chatForm = document.getElementById("chatForm");
-    const msgInput = document.getElementById("msgInput");
-    const chatId = 999001;
+    const msgs = document.getElementById("chatMsgs");
+    const form = document.getElementById("chatForm");
+    const input = document.getElementById("chatInput");
+    const sessionId = "web_user";
 
-    function appendMsg(text, sender) {
-      const div = document.createElement("div");
-      div.className = `msg ${sender}`;
-      div.textContent = text;
-      chatBody.appendChild(div);
-      chatBody.scrollTop = chatBody.scrollHeight;
+    function addBubble(text, who) {
+      const el = document.createElement("div");
+      el.className = `bubble ${who}`;
+      el.textContent = text;
+      msgs.appendChild(el);
+      msgs.scrollTop = msgs.scrollHeight;
     }
 
-    async function sendMessage(text) {
-      const clean = (text || "").trim();
-      if (!clean) return;
-      appendMsg(clean, "user");
-
+    async function sendText(text) {
+      const q = (text || "").trim();
+      if (!q) return;
+      addBubble(q, "user");
       try {
-        const res = await fetch("/webhook", {
+        const res = await fetch("/webchat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: { chat: { id: chatId }, text: clean }
-          })
+          body: JSON.stringify({ session_id: sessionId, message: q })
         });
         const data = await res.json();
-        appendMsg(data.reply || "تم الاستلام.", "bot");
-      } catch (e) {
-        appendMsg("تعذر الاتصال بالخادم.", "bot");
+        addBubble(data.reply || "تم الاستلام.", "bot");
+      } catch {
+        addBubble("تعذر الاتصال بالخادم.", "bot");
       }
     }
 
-    chatForm.addEventListener("submit", (e) => {
+    form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const text = msgInput.value;
-      msgInput.value = "";
-      sendMessage(text);
+      const v = input.value;
+      input.value = "";
+      sendText(v);
     });
 
-    document.querySelectorAll(".quick-btn").forEach((btn) => {
-      btn.addEventListener("click", () => sendMessage(btn.dataset.q));
+    document.querySelectorAll(".chip").forEach((b) => {
+      b.addEventListener("click", () => sendText(b.dataset.q));
     });
 
-    appendMsg(
-      "أهلاً بك في خدمة العملاء! كيف يمكنني مساعدتك؟\\n• حالة الطلب\\n• الشكاوى\\n• ساعات العمل",
-      "bot"
-    );
+    addBubble("أهلاً بك في مساعد تمور القصيم! كيف يمكنني مساعدتك؟", "bot");
   </script>
 </body>
 </html>
 """
 
 
-def extract_message(update: dict):
-    message = update.get("message") or update.get("edited_message") or {}
-    chat = message.get("chat") or {}
-    chat_id = chat.get("id")
-    text = message.get("text") or ""
-    return chat_id, text
-
-
-def respond(chat_id, text: str) -> str:
+def respond(key, text: str) -> str:
     raw = (text or "").strip()
     t = raw.lower()
 
-    if not t or t in {"/start", "start", "hi", "hello", "مرحبا", "اهلا", "أهلا"}:
-        PENDING_ORDER.pop(chat_id, None)
-        return (
-            "أهلاً بك في خدمة العملاء! كيف يمكنني مساعدتك؟\n"
-            "• حالة الطلب\n"
-            "• الشكاوى\n"
-            "• ساعات العمل"
-        )
+    if not t or t in {"/start", "start", "مرحبا", "اهلا", "أهلا"}:
+        PENDING_ORDER.pop(key, None)
+        return "أهلاً بك في مساعد تمور القصيم! اسألني عن: حالة الطلب، شكوى، أو ساعات العمل."
 
-    if any(k in t for k in ["طلب", "حالة", "شحن", "توصيل", "order", "status", "track"]):
-        PENDING_ORDER[chat_id] = True
-        return "لمعرفة حالة طلبك، أرسل رقم الطلب وسنتحقق منه فوراً."
+    if PENDING_ORDER.get(key) and re.fullmatch(r"\d{3,10}", raw):
+        PENDING_ORDER.pop(key, None)
+        info = ORDERS_DB.get(raw, "قيد المراجعة لدى قسم الشحن")
+        return f"حالة الطلب #{raw}:\n{info}"
 
-    if PENDING_ORDER.get(chat_id) and re.fullmatch(r"[A-Za-z0-9_-]{2,20}", raw):
-        PENDING_ORDER.pop(chat_id, None)
-        return f"تم التحقق من الطلب رقم {raw}: الطلب قيد التجهيز وسيتم إشعارك عند الشحن."
+    if any(k in t for k in ["طلب", "حالة", "شحن", "توصيل", "order"]):
+        PENDING_ORDER[key] = True
+        return "لمعرفة حالة طلبك، أرسل رقم الطلب (مثال: 1002)."
 
-    if any(k in t for k in ["شكوى", "مشكلة", "اعتراض", "complaint", "issue"]):
-        PENDING_ORDER.pop(chat_id, None)
-        return "نعتذر عن أي إزعاج. اكتب تفاصيل شكواك ورقم التواصل وسيقوم فريق الدعم بمتابعتها."
+    if any(k in t for k in ["شكوى", "مشكلة", "اعتراض", "complaint"]):
+        PENDING_ORDER.pop(key, None)
+        return "نعتذر عن أي إزعاج. اكتب تفاصيل شكواك وسيتواصل معك فريق الدعم."
 
-    if any(k in t for k in ["ساعات", "دوام", "مواعيد", "hours", "open", "time"]):
-        PENDING_ORDER.pop(chat_id, None)
-        return "ساعات العمل: من السبت إلى الخميس، من 9:00 صباحاً حتى 9:00 مساءً."
+    if any(k in t for k in ["ساعات", "دوام", "مواعيد", "hours"]):
+        PENDING_ORDER.pop(key, None)
+        return "ساعات العمل: السبت إلى الخميس من 9:00 صباحاً إلى 9:00 مساءً (الجمعة: 6:00 إلى 8:00 مساءً)."
 
-    return f"وصلت رسالتك: {raw}\nيمكنك السؤال عن: حالة الطلب، الشكاوى، أو ساعات العمل."
+    return f"وصلت رسالتك: {raw}\nيمكنك السؤال عن: حالة الطلب، شكوى، أو ساعات العمل."
 
 
 def send_telegram_reply(chat_id, text: str):
-    if not TOKEN or not chat_id or chat_id == 999001:
+    if not TOKEN or not chat_id:
         return
     requests.post(
         f"{TELEGRAM_API}/sendMessage",
@@ -291,14 +341,24 @@ def send_telegram_reply(chat_id, text: str):
 
 @app.get("/")
 def home():
-    return render_template_string(HTML_PAGE, logo_url=LOGO_URL), 200
+    return render_template_string(HTML_PAGE), 200
+
+
+@app.post("/webchat")
+def webchat():
+    data = request.get_json(silent=True) or {}
+    sid = str(data.get("session_id") or "web_user")
+    msg = data.get("message") or ""
+    return jsonify({"reply": respond(f"web:{sid}", msg)})
 
 
 @app.post("/webhook")
 def webhook():
     update = request.get_json(silent=True) or {}
-    chat_id, text = extract_message(update)
-    reply = respond(chat_id, text) if chat_id else ""
+    message = update.get("message") or update.get("edited_message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
+    text = message.get("text") or ""
     if chat_id:
+        reply = respond(f"tg:{chat_id}", text)
         send_telegram_reply(chat_id, reply)
-    return jsonify({"ok": True, "reply": reply})
+    return jsonify({"ok": True})
