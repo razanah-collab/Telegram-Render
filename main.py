@@ -1,4 +1,5 @@
 import os
+import re
 import requests
 from flask import Flask, request, jsonify, render_template_string
 
@@ -7,19 +8,24 @@ app = Flask(__name__)
 TOKEN = (os.environ.get("TOKEN") or os.environ.get("BOT_TOKEN") or "").strip()
 TELEGRAM_API = f"https://api.telegram.org/bot{TOKEN}"
 
+# ذاكرة بسيطة حسب chat_id لتتبع من ينتظر إدخال رقم الطلب
+PENDING_ORDER = {}
+
+# غيّري اسم الملف حسب اللوجو اللي بترفعيه (مثلاً /static/logo.png أو /static/logo.svg)
+LOGO_URL = "/static/logo.png"
+
 HTML_PAGE = """
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>بوت خدمة العملاء - Telegram Webhook</title>
+  <title>بوت خدمة العملاء</title>
   <style>
     :root {
       --bg: #f4f1ea;
       --surface: #ffffff;
       --ink: #1e1b18;
-      --muted: #686058;
       --accent: #5c3d24;
       --accent-2: #8a5a32;
       --border: #d8ccb8;
@@ -34,53 +40,13 @@ HTML_PAGE = """
       color: var(--ink);
       min-height: 100vh;
     }
-    .page-info {
-      max-width: 640px;
-      padding: 48px 36px;
-    }
-    .tag {
-      display: inline-block;
-      background: #e9dfd0;
-      color: var(--accent);
-      border: 1px solid var(--border);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 700;
-      margin-bottom: 14px;
-    }
-    h1 {
-      margin: 0 0 10px;
-      font-size: 30px;
-      color: var(--accent);
-    }
-    .page-info p {
-      margin: 0 0 16px;
-      color: var(--muted);
-      line-height: 1.7;
-      font-size: 15px;
-    }
-    .status-box {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: #edf7f1;
-      color: #1b6b3e;
-      border: 1px solid #bfe4ce;
-      padding: 10px 14px;
-      border-radius: 12px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-
-    /* نافذة البوت المثبتة على اليمين */
     .chat-widget {
       position: fixed;
       right: 24px;
       bottom: 24px;
-      width: 380px;
+      width: 390px;
       max-width: calc(100vw - 32px);
-      height: 540px;
+      height: 560px;
       max-height: calc(100vh - 48px);
       background: var(--surface);
       border: 2px solid var(--accent);
@@ -94,20 +60,27 @@ HTML_PAGE = """
     .chat-header {
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #fff;
-      padding: 14px 16px;
+      padding: 12px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.18);
+      gap: 10px;
     }
-    .chat-title {
-      font-weight: 700;
-      font-size: 15px;
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
-    .chat-sub {
-      font-size: 11px;
-      opacity: 0.9;
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #fff;
+      padding: 2px;
     }
+    .chat-title { font-weight: 700; font-size: 15px; line-height: 1.2; }
+    .chat-sub { font-size: 11px; opacity: 0.92; }
     .chat-body {
       flex: 1;
       padding: 14px;
@@ -157,9 +130,6 @@ HTML_PAGE = """
       cursor: pointer;
       font-weight: 600;
     }
-    .quick-btn:hover {
-      background: #e9dfd0;
-    }
     .chat-footer {
       display: flex;
       gap: 8px;
@@ -175,9 +145,6 @@ HTML_PAGE = """
       font-size: 13.5px;
       outline: none;
     }
-    .chat-footer input:focus {
-      border-color: var(--accent);
-    }
     .chat-footer button {
       background: var(--accent);
       color: #fff;
@@ -190,18 +157,14 @@ HTML_PAGE = """
   </style>
 </head>
 <body>
-  <section class="page-info">
-    <div class="tag">Assignment 13 • Telegram Webhook</div>
-    <h1>مساعد خدمة العملاء</h1>
-    <p>واجهة ويب مرتبطة بخدمة الـ Webhook على Render، مع نافذة محادثة مثبتة على اليمين لاختبار الردود الفورية.</p>
-    <div class="status-box">● الخدمة فعالة على المسار /webhook</div>
-  </section>
-
   <aside class="chat-widget" aria-label="نافذة البوت">
     <div class="chat-header">
-      <div>
-        <div class="chat-title">بوت خدمة العملاء</div>
-        <div class="chat-sub">@renderhelp9482bot</div>
+      <div class="brand">
+        <img src="{{ logo_url }}" alt="Logo" onerror="this.style.display='none'" />
+        <div>
+          <div class="chat-title">بوت خدمة العملاء</div>
+          <div class="chat-sub">@renderhelp9482bot</div>
+        </div>
       </div>
       <span class="chat-sub">متصل</span>
     </div>
@@ -284,22 +247,36 @@ def extract_message(update: dict):
     return chat_id, text
 
 
-def respond(text: str) -> str:
-    t = (text or "").strip().lower()
+def respond(chat_id, text: str) -> str:
+    raw = (text or "").strip()
+    t = raw.lower()
+
     if not t or t in {"/start", "start", "hi", "hello", "مرحبا", "اهلا", "أهلا"}:
+        PENDING_ORDER.pop(chat_id, None)
         return (
             "أهلاً بك في خدمة العملاء! كيف يمكنني مساعدتك؟\n"
             "• حالة الطلب\n"
             "• الشكاوى\n"
             "• ساعات العمل"
         )
+
     if any(k in t for k in ["طلب", "حالة", "شحن", "توصيل", "order", "status", "track"]):
+        PENDING_ORDER[chat_id] = True
         return "لمعرفة حالة طلبك، أرسل رقم الطلب وسنتحقق منه فوراً."
+
+    if PENDING_ORDER.get(chat_id) and re.fullmatch(r"[A-Za-z0-9_-]{2,20}", raw):
+        PENDING_ORDER.pop(chat_id, None)
+        return f"تم التحقق من الطلب رقم {raw}: الطلب قيد التجهيز وسيتم إشعارك عند الشحن."
+
     if any(k in t for k in ["شكوى", "مشكلة", "اعتراض", "complaint", "issue"]):
+        PENDING_ORDER.pop(chat_id, None)
         return "نعتذر عن أي إزعاج. اكتب تفاصيل شكواك ورقم التواصل وسيقوم فريق الدعم بمتابعتها."
+
     if any(k in t for k in ["ساعات", "دوام", "مواعيد", "hours", "open", "time"]):
+        PENDING_ORDER.pop(chat_id, None)
         return "ساعات العمل: من السبت إلى الخميس، من 9:00 صباحاً حتى 9:00 مساءً."
-    return f"وصلت رسالتك: {text}\nيمكنك السؤال عن: حالة الطلب، الشكاوى، أو ساعات العمل."
+
+    return f"وصلت رسالتك: {raw}\nيمكنك السؤال عن: حالة الطلب، الشكاوى، أو ساعات العمل."
 
 
 def send_telegram_reply(chat_id, text: str):
@@ -314,14 +291,14 @@ def send_telegram_reply(chat_id, text: str):
 
 @app.get("/")
 def home():
-    return render_template_string(HTML_PAGE), 200
+    return render_template_string(HTML_PAGE, logo_url=LOGO_URL), 200
 
 
 @app.post("/webhook")
 def webhook():
     update = request.get_json(silent=True) or {}
     chat_id, text = extract_message(update)
-    reply = respond(text) if chat_id else ""
+    reply = respond(chat_id, text) if chat_id else ""
     if chat_id:
         send_telegram_reply(chat_id, reply)
     return jsonify({"ok": True, "reply": reply})
